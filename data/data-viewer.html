@@ -711,6 +711,9 @@
                                 const value = row[key];
                                 let displayValue;
                                 let cellClass = "px-4 py-2 text-sm text-slate-700";
+                                if (hiddenColumns.has(key)) {
+                                    cellClass += " hidden";
+                                }
 
                                 if (value === undefined || value === null) {
                                     displayValue = '<span class="text-red-400" title="N/A">&mdash;</span>';
