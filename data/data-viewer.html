@@ -466,7 +466,7 @@
                     const filterOp = document.getElementById(`filter-op-${index}`);
                     const filterVal = document.getElementById(`filter-val-${index}`);
 
-                    const applyFilters = () => {
+                    const applyFilters = (scroll = true) => {
                         // Disable value input for empty and notempty operators
                         if (filterOp.value === "empty" || filterOp.value === "notempty") {
                             filterVal.disabled = true;
@@ -493,8 +493,11 @@
                         renderTableBody(applyFilterLogic(originalData));
 
                         // Scroll table into view after filtering
-                        tableContainer.scrollIntoView({ behavior: "smooth", block: "center" });
+                        if (scroll) {
+                            tableContainer.scrollIntoView({ behavior: "smooth", block: "center" });
+                        }
                     };
+                    filterAppliers.set(key, applyFilters);
 
                     // Apply immediately on operator change
                     filterOp.addEventListener("change", () => {
@@ -508,7 +511,7 @@
                     // Apply with debounce on value input (dynamic delay based on operator)
                     filterVal.addEventListener(
                         "input",
-                        debounce(applyFilters, () => (filterOp.value === "custom" ? 2000 : 500))
+                        debounce(() => applyFilters(), () => (filterOp.value === "custom" ? 2000 : 500))
                     );
                 });
 
@@ -537,6 +540,23 @@
             const statsGrid = document.getElementById("statsGrid");
             const STATS_TOP_N = 10;
             let lastRenderedData = [];
+            /** @type {Map<string, (scroll?: boolean) => void>} column key → its filter apply function */
+            const filterAppliers = new Map();
+            /** @type {{key: string, value: string}[]} clickable stats values of the last render */
+            let statsValueStore = [];
+
+            // Click a stats value: filter its column to that value
+            statsGrid.addEventListener("click", (e) => {
+                const target = e.target.closest("[data-stats-value]");
+                if (!target) {
+                    return;
+                }
+                const { key, value } = statsValueStore[Number(target.dataset.statsValue)];
+                const index = columnKeys.indexOf(key);
+                document.getElementById(`filter-op-${index}`).value = "=";
+                document.getElementById(`filter-val-${index}`).value = value;
+                filterAppliers.get(key)(false);
+            });
 
             /**
              * @param {any} value
@@ -552,6 +572,7 @@
             /** @param {object[]} data */
             function renderStats(data) {
                 const total = data.length;
+                statsValueStore = [];
                 const mostlyUnique = [];
                 const cards = [];
 
@@ -561,6 +582,7 @@
                     }
 
                     const counts = new Map();
+                    const objectKeys = new Set();
                     let missing = 0;
                     data.forEach((row) => {
                         const k = statsKey(row[key]);
@@ -568,6 +590,9 @@
                             missing++;
                         } else {
                             counts.set(k, (counts.get(k) || 0) + 1);
+                            if (typeof row[key] === "object") {
+                                objectKeys.add(k);
+                            }
                         }
                     });
 
@@ -587,8 +612,14 @@
                         .map(([value, count]) => {
                             const pct = (count / total) * 100;
                             const label = value.length > 60 ? value.substring(0, 60) + "…" : value;
+                            // Objects can't be matched by the "=" filter, so they aren't clickable
+                            let clickAttrs = "";
+                            if (!objectKeys.has(value)) {
+                                clickAttrs = `data-stats-value="${statsValueStore.length}"`;
+                                statsValueStore.push({ key, value });
+                            }
                             return `
-                                <div class="relative text-sm py-0.5 px-1.5 rounded overflow-hidden" title="${escapeHtml(value.length > 60 ? value : "")}">
+                                <div class="relative text-sm py-0.5 px-1.5 rounded overflow-hidden ${clickAttrs ? "cursor-pointer hover:bg-slate-100 select-none" : ""}" ${clickAttrs} title="${escapeHtml(value.length > 60 ? value : "")}">
                                     <div class="absolute inset-y-0 left-0 bg-blue-100" style="width: ${pct}%"></div>
                                     <div class="relative flex justify-between gap-3">
                                         <span class="truncate text-slate-700">${escapeHtml(label)}</span>
