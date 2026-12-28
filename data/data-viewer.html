@@ -110,6 +110,13 @@
                     </table>
                 </div>
             </div>
+
+                <!-- Stats Section -->
+                <div id="statsSection" class="mt-8">
+                    <h2 class="text-xl font-semibold text-slate-800 mb-1">Stats</h2>
+                    <div id="statsSummary" class="text-sm text-slate-500 mb-4"></div>
+                    <div id="statsGrid" class="grid gap-4 grid-cols-[repeat(auto-fill,minmax(280px,1fr))]"></div>
+                </div>
             </div>
 
             <!-- Text Modal -->
@@ -231,6 +238,7 @@
                         }
                         
                         toggleColumnVisibility(columnIndex, e.target.checked);
+                        renderStats(lastRenderedData);
                     });
                 });
             }
@@ -524,8 +532,98 @@
                 });
             }
 
+            // Stats: value frequencies per column, for the currently filtered rows
+            const statsSummary = document.getElementById("statsSummary");
+            const statsGrid = document.getElementById("statsGrid");
+            const STATS_TOP_N = 10;
+            let lastRenderedData = [];
+
+            /**
+             * @param {any} value
+             * @returns {string|null} null for missing values
+             */
+            function statsKey(value) {
+                if (value === undefined || value === null || value === "") {
+                    return null;
+                }
+                return typeof value === "object" ? JSON.stringify(value) : String(value);
+            }
+
+            /** @param {object[]} data */
+            function renderStats(data) {
+                const total = data.length;
+                const mostlyUnique = [];
+                const cards = [];
+
+                columnKeys.forEach((key) => {
+                    if (hiddenColumns.has(key)) {
+                        return;
+                    }
+
+                    const counts = new Map();
+                    let missing = 0;
+                    data.forEach((row) => {
+                        const k = statsKey(row[key]);
+                        if (k === null) {
+                            missing++;
+                        } else {
+                            counts.set(k, (counts.get(k) || 0) + 1);
+                        }
+                    });
+
+                    const filled = total - missing;
+                    const distinct = counts.size;
+
+                    // Mostly unique: little to learn from frequencies, so list it and skip it
+                    if (filled > 10 && distinct / filled > 0.9) {
+                        mostlyUnique.push(key);
+                        return;
+                    }
+
+                    const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, STATS_TOP_N);
+                    const rest = distinct - top.length;
+
+                    const rows = top
+                        .map(([value, count]) => {
+                            const pct = (count / total) * 100;
+                            const label = value.length > 60 ? value.substring(0, 60) + "…" : value;
+                            return `
+                                <div class="relative text-sm py-0.5 px-1.5 rounded overflow-hidden" title="${escapeHtml(value.length > 60 ? value : "")}">
+                                    <div class="absolute inset-y-0 left-0 bg-blue-100" style="width: ${pct}%"></div>
+                                    <div class="relative flex justify-between gap-3">
+                                        <span class="truncate text-slate-700">${escapeHtml(label)}</span>
+                                        <span class="shrink-0 tabular-nums text-slate-500">${count} <span class="text-slate-400">· ${pct.toFixed(pct < 10 ? 1 : 0)}%</span></span>
+                                    </div>
+                                </div>
+                            `;
+                        })
+                        .join("");
+
+                    cards.push(`
+                        <div class="bg-white rounded-lg shadow p-4">
+                            <div class="flex justify-between items-baseline gap-2 mb-2">
+                                <span class="font-medium text-slate-800 truncate">${escapeHtml(key)}</span>
+                                <span class="shrink-0 text-xs text-slate-500">${distinct} distinct${missing ? ` · <span class="text-red-400">${missing} empty</span>` : ""}</span>
+                            </div>
+                            <div class="space-y-0.5">${rows || '<div class="text-sm text-slate-400">No values</div>'}</div>
+                            ${rest > 0 ? `<div class="text-xs text-slate-400 mt-2">+${rest} more values</div>` : ""}
+                        </div>
+                    `);
+                });
+
+                statsSummary.innerHTML =
+                    `${total} rows` +
+                    (mostlyUnique.length
+                        ? ` · Mostly unique, skipped: ${mostlyUnique.map((k) => `<span class="text-slate-700">${escapeHtml(k)}</span>`).join(", ")}`
+                        : "");
+                statsGrid.innerHTML = cards.join("");
+            }
+
             // Render table body
             function renderTableBody(data) {
+                lastRenderedData = data;
+                renderStats(data);
+
                 // Apply sorting if a column is selected
                 if (sortColumn !== null) {
                     data = [...data].sort((a, b) => {
