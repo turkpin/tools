@@ -86,6 +86,8 @@
             <!-- Table Section -->
             <div id="tableWrapper" class="hidden">
                 <div class="flex justify-end gap-2 mb-2">
+                    <!-- Active filters, shown when the table scrolls sideways and some filter inputs are out of sight -->
+                    <div id="activeFilters" class="flex flex-wrap gap-2 mr-auto"></div>
                     <button
                         id="downloadJsonBtn"
                         class="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm select-none"
@@ -204,15 +206,90 @@
             // Only where it actually overflows: otherwise the page should scroll as usual.
             const tableScroll = document.getElementById("tableScroll");
 
-            function updateTableOverscroll() {
+            const activeFilters = document.getElementById("activeFilters");
+
+            function updateTableOverflow() {
                 const overflowsY = tableScroll.scrollHeight > tableScroll.clientHeight;
                 const overflowsX = tableScroll.scrollWidth > tableScroll.clientWidth;
                 tableScroll.style.overscrollBehaviorY = overflowsY ? "contain" : "auto";
                 tableScroll.style.overscrollBehaviorX = overflowsX ? "contain" : "auto";
+                renderActiveFilters(overflowsX);
+            }
+
+            /** @param {boolean} show */
+            function renderActiveFilters(show) {
+                const active = show
+                    ? columnKeys
+                          .map((key, index) => ({ key, index, filter: filters[key] }))
+                          .filter(({ filter }) =>
+                              filter && (filter.operator === "empty" || filter.operator === "notempty" || filter.value !== "")
+                          )
+                    : [];
+
+                activeFilters.innerHTML = active
+                    .map(({ key, index, filter }) => {
+                        const opSelect = document.getElementById(`filter-op-${index}`);
+                        const opLabel = opSelect.options[opSelect.selectedIndex].text;
+                        return `
+                            <div
+                                data-focus-index="${index}"
+                                class="flex items-center gap-2 pl-3 pr-1.5 py-1.5 text-sm text-slate-700 bg-white border border-slate-300 rounded-md shadow-sm cursor-pointer select-none hover:bg-slate-50"
+                            >
+                                <span class="font-medium">${escapeHtml(key)}</span>
+                                <span class="text-slate-500">${escapeHtml(opLabel)}</span>
+                                ${filter.value ? `<span class="max-w-48 truncate">${escapeHtml(filter.value)}</span>` : ""}
+                                <button
+                                    type="button"
+                                    data-clear-index="${index}"
+                                    class="p-1 text-red-500 bg-red-50 hover:text-red-700 hover:bg-red-100 rounded"
+                                    title="Clear filter"
+                                >
+                                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M6 18L18 6M6 6l12 12"></path>
+                                    </svg>
+                                </button>
+                            </div>
+                        `;
+                    })
+                    .join("");
+            }
+
+            // Chip ×: does what the column's own clear button does.
+            // Rest of the chip: centers that column in the table and focuses its filter.
+            activeFilters.addEventListener("click", (e) => {
+                const button = e.target.closest("[data-clear-index]");
+                if (button) {
+                    document.getElementById(`filter-clear-${button.dataset.clearIndex}`).click();
+                    return;
+                }
+                const chip = e.target.closest("[data-focus-index]");
+                if (chip) {
+                    focusColumnFilter(Number(chip.dataset.focusIndex));
+                }
+            });
+
+            /** @param {number} index */
+            function focusColumnFilter(index) {
+                const filterVal = document.getElementById(`filter-val-${index}`);
+                const filterOp = document.getElementById(`filter-op-${index}`);
+                const cell = filterVal.closest("th");
+                if (cell.classList.contains("hidden")) {
+                    return;
+                }
+                tableScroll.scrollTo({
+                    left: cell.offsetLeft + cell.offsetWidth / 2 - tableScroll.clientWidth / 2,
+                    behavior: "smooth",
+                });
+                // The value is disabled for the empty / not empty filters: focus the operator then
+                const target = filterVal.disabled ? filterOp : filterVal;
+                target.focus({ preventScroll: true });
+                if (target === filterVal) {
+                    filterVal.setSelectionRange(filterVal.value.length, filterVal.value.length);
+                }
             }
 
             // Window resize and the full-width toggle change the visible area; table changes call it directly
-            new ResizeObserver(updateTableOverscroll).observe(tableScroll);
+            new ResizeObserver(updateTableOverflow).observe(tableScroll);
 
             // Toggle full width
             const toggleWidthBtn = document.getElementById("toggleWidthBtn");
@@ -289,7 +366,7 @@
                         }
                         
                         toggleColumnVisibility(columnIndex, e.target.checked);
-                        updateTableOverscroll();
+                        updateTableOverflow();
                         renderStats(lastRenderedData);
                     });
                 });
@@ -614,7 +691,7 @@
                 applyHiddenColumns();
 
                 tableWrapper.classList.remove("hidden");
-                updateTableOverscroll();
+                updateTableOverflow();
 
                 // Scroll table into view
                 tableContainer.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -786,7 +863,7 @@
                             </td>
                         </tr>
                     `;
-                    updateTableOverscroll();
+                    updateTableOverflow();
                     return;
                 }
 
@@ -854,7 +931,7 @@
                 `
                     )
                     .join("");
-                updateTableOverscroll();
+                updateTableOverflow();
             }
 
             // Apply filter logic
