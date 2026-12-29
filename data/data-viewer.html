@@ -7,6 +7,7 @@
         <script src="https://cdn.tailwindcss.com"></script>
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-light.min.css">
         <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
         <style>
             /* Override highlight.js background to match our design */
             .hljs {
@@ -23,7 +24,7 @@
             <div class="bg-white rounded-lg shadow p-6 mb-12">
                 <div class="flex gap-4 items-start">
                     <div class="flex-1">
-                        <label class="block text-sm font-medium text-slate-700 mb-2"> Paste JSON Data </label>
+                        <label class="block text-sm font-medium text-slate-700 mb-2"> Paste JSON or CSV Data </label>
                         <textarea
                             id="jsonInput"
                             rows="4"
@@ -33,11 +34,11 @@
                     </div>
 
                     <div class="w-80">
-                        <label class="block text-sm font-medium text-slate-700 mb-2"> Or Upload JSON File </label>
+                        <label class="block text-sm font-medium text-slate-700 mb-2"> Or Upload JSON / CSV File </label>
                         <input
                             type="file"
                             id="fileInput"
-                            accept=".json"
+                            accept=".json,.csv,.tsv"
                             class="w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
                         />
                     </div>
@@ -296,30 +297,43 @@
                 const textData = jsonInput.value.trim();
 
                 if (textData) {
-                    try {
-                        const data = JSON.parse(textData);
-                        renderTable(data);
-                    } catch (error) {
-                        showError("Invalid JSON: " + error.message);
-                    }
+                    loadText(textData);
                 } else if (fileInput.files.length > 0) {
                     const file = fileInput.files[0];
                     const reader = new FileReader();
-
-                    reader.onload = (e) => {
-                        try {
-                            const data = JSON.parse(e.target.result);
-                            renderTable(data);
-                        } catch (error) {
-                            showError("Invalid JSON in file: " + error.message);
-                        }
-                    };
-
+                    reader.onload = (e) => loadText(e.target.result, file.name);
                     reader.readAsText(file);
                 } else {
-                    showError("Please provide JSON data or select a file");
+                    showError("Please provide JSON or CSV data, or select a file");
                 }
             });
+
+            /**
+             * Parse JSON or CSV text and render it. CSV when the file name says so,
+             * or when pasted text doesn't start like JSON.
+             * @param {string} text
+             * @param {string} [fileName]
+             */
+            function loadText(text, fileName) {
+                text = text.replace(/^\uFEFF/, "").trim();
+                const isCsv = fileName ? /\.(csv|tsv)$/i.test(fileName) : !/^[\[{]/.test(text);
+
+                if (!isCsv) {
+                    try {
+                        renderTable(JSON.parse(text));
+                    } catch (error) {
+                        showError("Invalid JSON: " + error.message);
+                    }
+                    return;
+                }
+
+                const result = Papa.parse(text, { header: true, skipEmptyLines: true });
+                if (result.data.length === 0 || result.meta.fields.length === 0) {
+                    showError("Invalid CSV: " + (result.errors[0]?.message || "no rows found"));
+                    return;
+                }
+                renderTable(result.data);
+            }
 
             // Clear all
             clearBtn.addEventListener("click", () => {
