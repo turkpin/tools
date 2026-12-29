@@ -520,6 +520,16 @@
                                         placeholder="value"
                                         class="text-xs border border-slate-300 rounded px-2 py-1 w-20 focus:outline-none focus:ring-1 focus:ring-blue-500"
                                     />
+                                    <button
+                                        type="button"
+                                        id="filter-clear-${index}"
+                                        class="invisible p-1 text-red-500 bg-red-50 hover:text-red-700 hover:bg-red-100 rounded"
+                                        title="Clear filter"
+                                    >
+                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M6 18L18 6M6 6l12 12"></path>
+                                        </svg>
+                                    </button>
                                 </div>
                             </th>
                             `;
@@ -531,6 +541,13 @@
                 keys.forEach((key, index) => {
                     const filterOp = document.getElementById(`filter-op-${index}`);
                     const filterVal = document.getElementById(`filter-val-${index}`);
+                    const filterClear = document.getElementById(`filter-clear-${index}`);
+
+                    // The clear button keeps its space when hidden, so the row doesn't shift
+                    const updateFilterClear = () => {
+                        const isSet = filterVal.value !== "" || filterOp.value !== "=";
+                        filterClear.classList.toggle("invisible", !isSet);
+                    };
 
                     const applyFilters = (scroll = true) => {
                         // Disable value input for empty and notempty operators
@@ -552,6 +569,7 @@
                             filterVal.placeholder = "value";
                         }
 
+                        updateFilterClear();
                         filters[key] = {
                             operator: filterOp.value,
                             value: filterVal.value,
@@ -564,6 +582,15 @@
                         }
                     };
                     filterAppliers.set(key, applyFilters);
+
+                    filterVal.addEventListener("input", updateFilterClear);
+
+                    // Clear resets the operator too, so it also undoes the empty / not empty filters
+                    filterClear.addEventListener("click", () => {
+                        filterOp.value = "=";
+                        filterVal.value = "";
+                        applyFilters(false);
+                    });
 
                     // Apply immediately on operator change
                     filterOp.addEventListener("change", () => {
