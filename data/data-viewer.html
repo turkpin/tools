@@ -137,7 +137,7 @@
                     </button>
                 </div>
                 <div id="tableContainer" class="bg-white rounded-lg shadow overflow-hidden">
-                    <div class="overflow-x-auto max-h-[calc(90vh-100px)] overflow-y-auto overscroll-contain">
+                    <div id="tableScroll" class="overflow-x-auto max-h-[calc(90vh-100px)] overflow-y-auto">
                     <table id="dataTable" class="min-w-full divide-y divide-slate-200">
                         <thead class="bg-white sticky top-0 z-10">
                             <tr id="tableHeader" class="bg-slate-200"></tr>
@@ -199,6 +199,20 @@
             let textIdCounter = 0;
             let isFullWidth = false;
             let hiddenColumns = new Set();
+
+            // While the table scrolls in a direction, scrolling past its end mustn't move the page.
+            // Only where it actually overflows: otherwise the page should scroll as usual.
+            const tableScroll = document.getElementById("tableScroll");
+
+            function updateTableOverscroll() {
+                const overflowsY = tableScroll.scrollHeight > tableScroll.clientHeight;
+                const overflowsX = tableScroll.scrollWidth > tableScroll.clientWidth;
+                tableScroll.style.overscrollBehaviorY = overflowsY ? "contain" : "auto";
+                tableScroll.style.overscrollBehaviorX = overflowsX ? "contain" : "auto";
+            }
+
+            // Window resize and the full-width toggle change the visible area; table changes call it directly
+            new ResizeObserver(updateTableOverscroll).observe(tableScroll);
 
             // Toggle full width
             const toggleWidthBtn = document.getElementById("toggleWidthBtn");
@@ -275,6 +289,7 @@
                         }
                         
                         toggleColumnVisibility(columnIndex, e.target.checked);
+                        updateTableOverscroll();
                         renderStats(lastRenderedData);
                     });
                 });
@@ -572,6 +587,7 @@
                 applyHiddenColumns();
 
                 tableWrapper.classList.remove("hidden");
+                updateTableOverscroll();
 
                 // Scroll table into view
                 tableContainer.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -743,6 +759,7 @@
                             </td>
                         </tr>
                     `;
+                    updateTableOverscroll();
                     return;
                 }
 
@@ -810,6 +827,7 @@
                 `
                     )
                     .join("");
+                updateTableOverscroll();
             }
 
             // Apply filter logic
