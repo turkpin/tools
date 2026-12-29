@@ -69,6 +69,26 @@
             <!-- Table Section -->
             <div id="tableWrapper" class="hidden">
                 <div class="flex justify-end gap-2 mb-2">
+                    <button
+                        id="downloadJsonBtn"
+                        class="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm select-none"
+                        title="Download filtered rows"
+                    >
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                        </svg>
+                        JSON
+                    </button>
+                    <button
+                        id="downloadCsvBtn"
+                        class="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm select-none"
+                        title="Download filtered rows"
+                    >
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                        </svg>
+                        CSV
+                    </button>
                     <div class="relative">
                         <button
                             id="toggleColumnsBtn"
@@ -652,7 +672,6 @@
 
             // Render table body
             function renderTableBody(data) {
-                lastRenderedData = data;
                 renderStats(data);
 
                 // Apply sorting if a column is selected
@@ -682,6 +701,7 @@
                         return 0;
                     });
                 }
+                lastRenderedData = data;
 
                 if (data.length === 0) {
                     // Show empty state row
@@ -906,6 +926,59 @@
                     return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="underline hover:opacity-80">${url}</a>`;
                 });
             }
+
+            // Download the filtered rows (current sort order, visible columns only)
+            /** @returns {string[]} */
+            function visibleColumnKeys() {
+                return columnKeys.filter((key) => !hiddenColumns.has(key));
+            }
+
+            /**
+             * @param {string} content
+             * @param {string} type
+             * @param {string} extension
+             */
+            function downloadFile(content, type, extension) {
+                const sourceName = fileInput.files[0]?.name.replace(/\.[^.]+$/, "") || "data";
+                const url = URL.createObjectURL(new Blob([content], { type }));
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `${sourceName}-filtered.${extension}`;
+                a.click();
+                URL.revokeObjectURL(url);
+            }
+
+            document.getElementById("downloadJsonBtn").addEventListener("click", () => {
+                const keys = visibleColumnKeys();
+                const rows = lastRenderedData.map((row) => {
+                    const out = {};
+                    keys.forEach((key) => {
+                        if (key in row) {
+                            out[key] = row[key];
+                        }
+                    });
+                    return out;
+                });
+                downloadFile(JSON.stringify(rows, null, 2), "application/json", "json");
+            });
+
+            document.getElementById("downloadCsvBtn").addEventListener("click", () => {
+                const keys = visibleColumnKeys();
+                /** @param {any} value */
+                const csvCell = (value) => {
+                    if (value === undefined || value === null) {
+                        return "";
+                    }
+                    const str = typeof value === "object" ? JSON.stringify(value) : String(value);
+                    return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+                };
+                const lines = [
+                    keys.map(csvCell).join(","),
+                    ...lastRenderedData.map((row) => keys.map((key) => csvCell(row[key])).join(",")),
+                ];
+                // BOM so Excel reads UTF-8 (e.g. Turkish characters) correctly
+                downloadFile("\uFEFF" + lines.join("\r\n"), "text/csv;charset=utf-8", "csv");
+            });
 
             // Allow file drop
             fileInput.addEventListener("change", () => {
