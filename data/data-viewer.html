@@ -485,6 +485,8 @@
                     (k) => k !== "__originalIndex"
                 );
                 columnKeys = keys;
+                // The filter inputs are rebuilt empty, so drop the previous data's filters too
+                filters = {};
 
                 // Populate column checkboxes
                 populateColumnCheckboxes(keys);
