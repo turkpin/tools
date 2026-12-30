@@ -178,6 +178,25 @@
                     </div>
                 </div>
             </div>
+
+            <!-- Stats Values Modal: a column's full value list -->
+            <div
+                id="statsModal"
+                class="hidden fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4"
+            >
+                <div class="bg-white rounded-lg shadow-xl max-w-xl w-full max-h-[80vh] flex flex-col">
+                    <div class="flex items-center justify-between gap-4 p-4 border-b border-slate-200">
+                        <h3 id="statsModalTitle" class="text-lg font-semibold text-slate-800 truncate"></h3>
+                        <button id="closeStatsModal" class="text-slate-400 hover:text-slate-600 text-2xl leading-none">
+                            &times;
+                        </button>
+                    </div>
+                    <div class="p-4 overflow-y-auto overscroll-contain flex-1">
+                        <div id="statsModalList" class="space-y-0.5"></div>
+                        <div id="statsModalNote" class="text-xs text-slate-400 mt-3"></div>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <script>
@@ -712,24 +731,109 @@
             const statsSummary = document.getElementById("statsSummary");
             const statsGrid = document.getElementById("statsGrid");
             const STATS_TOP_N = 10;
+            /** The popup lists at most this many values; past it is a long tail of near-singles */
+            const STATS_MODAL_MAX = 200;
+            const statsModal = document.getElementById("statsModal");
+            const statsModalTitle = document.getElementById("statsModalTitle");
+            const statsModalList = document.getElementById("statsModalList");
+            const statsModalNote = document.getElementById("statsModalNote");
+            /** @type {Map<string, {entries: [string, number][], objectKeys: Set<string>, total: number}>} per column, of the last render */
+            let statsColumnStore = new Map();
             let lastRenderedData = [];
             /** @type {Map<string, (scroll?: boolean) => void>} column key → its filter apply function */
             const filterAppliers = new Map();
             /** @type {{key: string, value: string}[]} clickable stats values of the last render */
             let statsValueStore = [];
 
-            // Click a stats value: filter its column to that value
-            statsGrid.addEventListener("click", (e) => {
-                const target = e.target.closest("[data-stats-value]");
-                if (!target) {
-                    return;
-                }
-                const { key, value } = statsValueStore[Number(target.dataset.statsValue)];
+            /** Filter a column to a stats value. @param {number} storeIndex */
+            function filterByStatsValue(storeIndex) {
+                const { key, value } = statsValueStore[storeIndex];
                 const index = columnKeys.indexOf(key);
                 document.getElementById(`filter-op-${index}`).value = "=";
                 document.getElementById(`filter-val-${index}`).value = value;
                 filterAppliers.get(key)(false);
+            }
+
+            // Click a stats value: filter its column to that value. Click "+N more values": the full list.
+            statsGrid.addEventListener("click", (e) => {
+                const valueEl = e.target.closest("[data-stats-value]");
+                if (valueEl) {
+                    filterByStatsValue(Number(valueEl.dataset.statsValue));
+                    return;
+                }
+                const moreEl = e.target.closest("[data-stats-more]");
+                if (moreEl) {
+                    showStatsModal(columnKeys[Number(moreEl.dataset.statsMore)]);
+                }
             });
+
+            statsModalList.addEventListener("click", (e) => {
+                const valueEl = e.target.closest("[data-stats-value]");
+                if (valueEl) {
+                    hideStatsModal();
+                    filterByStatsValue(Number(valueEl.dataset.statsValue));
+                }
+            });
+
+            /** @param {string} key */
+            function showStatsModal(key) {
+                const { entries, objectKeys, total } = statsColumnStore.get(key);
+                const shown = entries.slice(0, STATS_MODAL_MAX);
+                statsModalTitle.textContent = `${key} · ${entries.length} values`;
+                statsModalList.innerHTML = shown
+                    .map(([value, count]) => statsRowHtml(key, value, count, total, objectKeys.has(value)))
+                    .join("");
+                const hiddenCount = entries.length - shown.length;
+                statsModalNote.textContent = hiddenCount > 0 ? `+${hiddenCount} rarer values not listed` : "";
+                statsModal.classList.remove("hidden");
+            }
+
+            function hideStatsModal() {
+                statsModal.classList.add("hidden");
+                statsModalList.innerHTML = "";
+            }
+
+            document.getElementById("closeStatsModal").addEventListener("click", hideStatsModal);
+
+            statsModal.addEventListener("click", (e) => {
+                if (e.target === statsModal) {
+                    hideStatsModal();
+                }
+            });
+
+            document.addEventListener("keydown", (e) => {
+                if (e.key === "Escape" && !statsModal.classList.contains("hidden")) {
+                    hideStatsModal();
+                }
+            });
+
+            /**
+             * One value row with a frequency bar. Clickable to filter, except objects:
+             * the "=" filter can't match them.
+             * @param {string} key
+             * @param {string} value
+             * @param {number} count
+             * @param {number} total
+             * @param {boolean} isObject
+             */
+            function statsRowHtml(key, value, count, total, isObject) {
+                const pct = (count / total) * 100;
+                const label = value.length > 60 ? value.substring(0, 60) + "…" : value;
+                let clickAttrs = "";
+                if (!isObject) {
+                    clickAttrs = `data-stats-value="${statsValueStore.length}"`;
+                    statsValueStore.push({ key, value });
+                }
+                return `
+                    <div class="relative text-sm py-0.5 px-1.5 rounded overflow-hidden ${clickAttrs ? "cursor-pointer hover:bg-slate-100 select-none" : ""}" ${clickAttrs} title="${escapeHtml(value.length > 60 ? value : "")}">
+                        <div class="absolute inset-y-0 left-0 bg-blue-100" style="width: ${pct}%"></div>
+                        <div class="relative flex justify-between gap-3">
+                            <span class="truncate text-slate-700">${escapeHtml(label)}</span>
+                            <span class="shrink-0 tabular-nums text-slate-500">${count} <span class="text-slate-400">· ${pct.toFixed(pct < 10 ? 1 : 0)}%</span></span>
+                        </div>
+                    </div>
+                `;
+            }
 
             /**
              * @param {any} value
@@ -746,6 +850,7 @@
             function renderStats(data) {
                 const total = data.length;
                 statsValueStore = [];
+                statsColumnStore = new Map();
                 const mostlyUnique = [];
                 const cards = [];
 
@@ -778,29 +883,13 @@
                         return;
                     }
 
-                    const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, STATS_TOP_N);
+                    const entries = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+                    statsColumnStore.set(key, { entries, objectKeys, total });
+                    const top = entries.slice(0, STATS_TOP_N);
                     const rest = distinct - top.length;
 
                     const rows = top
-                        .map(([value, count]) => {
-                            const pct = (count / total) * 100;
-                            const label = value.length > 60 ? value.substring(0, 60) + "…" : value;
-                            // Objects can't be matched by the "=" filter, so they aren't clickable
-                            let clickAttrs = "";
-                            if (!objectKeys.has(value)) {
-                                clickAttrs = `data-stats-value="${statsValueStore.length}"`;
-                                statsValueStore.push({ key, value });
-                            }
-                            return `
-                                <div class="relative text-sm py-0.5 px-1.5 rounded overflow-hidden ${clickAttrs ? "cursor-pointer hover:bg-slate-100 select-none" : ""}" ${clickAttrs} title="${escapeHtml(value.length > 60 ? value : "")}">
-                                    <div class="absolute inset-y-0 left-0 bg-blue-100" style="width: ${pct}%"></div>
-                                    <div class="relative flex justify-between gap-3">
-                                        <span class="truncate text-slate-700">${escapeHtml(label)}</span>
-                                        <span class="shrink-0 tabular-nums text-slate-500">${count} <span class="text-slate-400">· ${pct.toFixed(pct < 10 ? 1 : 0)}%</span></span>
-                                    </div>
-                                </div>
-                            `;
-                        })
+                        .map(([value, count]) => statsRowHtml(key, value, count, total, objectKeys.has(value)))
                         .join("");
 
                     cards.push(`
@@ -810,7 +899,7 @@
                                 <span class="shrink-0 text-xs text-slate-500">${distinct} distinct${missing ? ` · <span class="text-red-400">${missing} empty</span>` : ""}</span>
                             </div>
                             <div class="space-y-0.5">${rows || '<div class="text-sm text-slate-400">No values</div>'}</div>
-                            ${rest > 0 ? `<div class="text-xs text-slate-400 mt-2">+${rest} more values</div>` : ""}
+                            ${rest > 0 ? `<button type="button" data-stats-more="${columnKeys.indexOf(key)}" class="text-xs text-blue-600 hover:text-blue-800 mt-2 select-none">+${rest} more values</button>` : ""}
                         </div>
                     `);
                 });
