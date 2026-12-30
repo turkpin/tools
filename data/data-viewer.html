@@ -8,6 +8,7 @@
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-light.min.css">
         <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
         <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js"></script>
         <style>
             /* Override highlight.js background to match our design */
             .hljs {
@@ -123,7 +124,7 @@
                             class="hidden absolute right-0 mt-2 w-64 bg-white border border-slate-300 rounded-md shadow-lg z-50 max-h-96 overflow-y-auto"
                         >
                             <div class="p-3">
-                                <div class="text-xs font-semibold text-slate-600 mb-2 pb-2 border-b border-slate-200">Toggle Columns</div>
+                                <div class="text-xs font-semibold text-slate-600 mb-2 pb-2 border-b border-slate-200">Columns <span class="font-normal text-slate-400">· drag to reorder</span></div>
                                 <div id="columnCheckboxes" class="space-y-2"></div>
                             </div>
                         </div>
@@ -360,7 +361,7 @@
             // Populate column checkboxes
             function populateColumnCheckboxes(keys) {
                 columnCheckboxes.innerHTML = keys.map((key, index) => `
-                    <label class="flex items-center gap-2 cursor-pointer hover:bg-slate-50 px-2 py-1 rounded">
+                    <label class="flex items-center gap-2 cursor-pointer hover:bg-slate-50 px-2 py-1 rounded select-none">
                         <input 
                             type="checkbox" 
                             class="column-checkbox w-4 h-4 text-blue-600 rounded focus:ring-2 focus:ring-blue-500" 
@@ -368,7 +369,12 @@
                             data-index="${index}"
                             ${!hiddenColumns.has(key) ? 'checked' : ''}
                         />
-                        <span class="text-sm text-slate-700">${escapeHtml(key)}</span>
+                        <span class="text-sm text-slate-700 flex-1">${escapeHtml(key)}</span>
+                        <svg class="w-4 h-4 text-slate-400 shrink-0" fill="currentColor" viewBox="0 0 24 24">
+                            <circle cx="9" cy="6" r="1.5"></circle><circle cx="15" cy="6" r="1.5"></circle>
+                            <circle cx="9" cy="12" r="1.5"></circle><circle cx="15" cy="12" r="1.5"></circle>
+                            <circle cx="9" cy="18" r="1.5"></circle><circle cx="15" cy="18" r="1.5"></circle>
+                        </svg>
                     </label>
                 `).join('');
 
@@ -510,6 +516,28 @@
                 // Populate column checkboxes
                 populateColumnCheckboxes(keys);
 
+                buildTableColumns();
+
+                renderTableBody(originalData);
+
+                // Apply hidden columns
+                applyHiddenColumns();
+
+                tableWrapper.classList.remove("hidden");
+                updateTableOverflow();
+
+                // Scroll table into view
+                tableContainer.scrollIntoView({ behavior: "smooth", block: "center" });
+            }
+
+            /** Header and filter row for columnKeys, keeping the current sort and filters */
+            function buildTableColumns() {
+                const keys = columnKeys;
+                /** @param {string} key */
+                const sortIconClass = (key) => (sortColumn === key ? "" : "opacity-0");
+                /** @param {string} key */
+                const sortIconText = (key) => (sortColumn === key && sortDirection === "asc" ? "▲" : "▼");
+
                 // Create header
                 tableHeader.innerHTML = `
                     <th class="px-4 py-3 text-left text-xs font-medium text-slate-700 tracking-wider">
@@ -518,7 +546,7 @@
                     <th class="px-4 py-3 text-left text-xs font-medium text-slate-700 tracking-wider cursor-pointer hover:bg-slate-300 select-none" id="header-original">
                         <div class="flex items-center gap-1">
                             <span>Idx</span>
-                            <span id="sort-icon-original" class="text-slate-400 opacity-0">▼</span>
+                            <span id="sort-icon-original" class="text-slate-400 ${sortIconClass("__originalIndex")}">${sortIconText("__originalIndex")}</span>
                         </div>
                     </th>
                     ${keys
@@ -529,7 +557,7 @@
                             )}">
                             <div class="flex items-center gap-1">
                                 <span>${escapeHtml(key)}</span>
-                                <span id="sort-icon-${index}" class="text-slate-400 opacity-0">▼</span>
+                                <span id="sort-icon-${index}" class="text-slate-400 ${sortIconClass(key)}">${sortIconText(key)}</span>
                             </div>
                         </th>
                     `
@@ -647,7 +675,8 @@
                         filterClear.classList.toggle("invisible", !isSet);
                     };
 
-                    const applyFilters = (scroll = true) => {
+                    // Input states that follow the operator and value
+                    const syncFilterInputs = () => {
                         // Disable value input for empty and notempty operators
                         if (filterOp.value === "empty" || filterOp.value === "notempty") {
                             filterVal.disabled = true;
@@ -668,6 +697,17 @@
                         }
 
                         updateFilterClear();
+                    };
+
+                    // Rebuilt after a column move: restore the filter it had
+                    if (filters[key]) {
+                        filterOp.value = filters[key].operator;
+                        filterVal.value = filters[key].value;
+                        syncFilterInputs();
+                    }
+
+                    const applyFilters = (scroll = true) => {
+                        syncFilterInputs();
                         filters[key] = {
                             operator: filterOp.value,
                             value: filterVal.value,
@@ -705,18 +745,30 @@
                         debounce(() => applyFilters(), () => (filterOp.value === "custom" ? 2000 : 500))
                     );
                 });
-
-                renderTableBody(originalData);
-
-                // Apply hidden columns
-                applyHiddenColumns();
-
-                tableWrapper.classList.remove("hidden");
-                updateTableOverflow();
-
-                // Scroll table into view
-                tableContainer.scrollIntoView({ behavior: "smooth", block: "center" });
             }
+
+            // Move a column (from the column toggler's drag and drop)
+            /**
+             * @param {number} from
+             * @param {number} to
+             */
+            function moveColumn(from, to) {
+                if (from === to) {
+                    return;
+                }
+                const [key] = columnKeys.splice(from, 1);
+                columnKeys.splice(to, 0, key);
+                buildTableColumns();
+                populateColumnCheckboxes(columnKeys);
+                renderTableBody(applyFilterLogic(originalData));
+                applyHiddenColumns();
+                updateTableOverflow();
+            }
+
+            Sortable.create(columnCheckboxes, {
+                animation: 150,
+                onEnd: (e) => moveColumn(e.oldIndex, e.newIndex),
+            });
 
             // Apply hidden columns to the table
             function applyHiddenColumns() {
