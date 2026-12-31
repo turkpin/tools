@@ -677,12 +677,18 @@
                     ${keys
                         .map(
                             (key, index) => `
-                        <th class="px-4 py-3 text-left text-xs font-medium text-slate-700 tracking-wider cursor-pointer hover:bg-slate-300 select-none" id="header-${index}" data-key="${escapeHtml(
+                        <th class="group px-4 py-3 text-left text-xs font-medium text-slate-700 tracking-wider cursor-pointer hover:bg-slate-300 select-none" id="header-${index}" data-key="${escapeHtml(
                                 key
                             )}">
                             <div class="flex items-center gap-1">
                                 <span>${escapeHtml(key)}</span>
                                 <span id="sort-icon-${index}" class="text-slate-400 ${sortIconClass(key)}">${sortIconText(key)}</span>
+                                <button
+                                    type="button"
+                                    id="copy-col-${index}"
+                                    class="-my-1 ml-1 p-1 rounded text-slate-500 opacity-40 group-hover:opacity-70 hover:!opacity-100 focus:opacity-100 hover:text-slate-800 hover:bg-white/60"
+                                    title="Copy the shown values"
+                                ><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg></button>
                             </div>
                         </th>
                     `
@@ -712,6 +718,15 @@
                     });
 
                     renderTableBody(applyFilterLogic(originalData));
+                });
+
+                // Copy buttons: don't sort when clicked
+                keys.forEach((key, index) => {
+                    const button = document.getElementById(`copy-col-${index}`);
+                    button.addEventListener("click", (e) => {
+                        e.stopPropagation();
+                        copyColumnValues(key, button);
+                    });
                 });
 
                 // Add sort event listeners to headers
@@ -870,6 +885,40 @@
                         debounce(() => applyFilters(), () => (filterOp.value === "custom" ? 2000 : 500))
                     );
                 });
+            }
+
+            const COPY_ICON = `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>`;
+            const CHECK_ICON = `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>`;
+
+            /**
+             * Copy a column's values of the shown rows (filtered, sorted), one per line.
+             * Empty cells stay as empty lines, so pasting next to other columns keeps rows aligned.
+             * @param {string} key
+             * @param {HTMLButtonElement} button
+             */
+            async function copyColumnValues(key, button) {
+                const lines = lastRenderedData.map((row) => {
+                    const value = row[key];
+                    if (value === undefined || value === null) {
+                        return "";
+                    }
+                    return typeof value === "object" ? JSON.stringify(value) : String(value);
+                });
+                try {
+                    await navigator.clipboard.writeText(lines.join("\n"));
+                } catch (error) {
+                    // Not showError: that hides the table
+                    errorMsg.textContent = "Couldn't copy: " + error.message;
+                    errorMsg.classList.remove("hidden");
+                    return;
+                }
+                // Brief check mark as feedback
+                button.innerHTML = CHECK_ICON;
+                button.classList.add("!text-green-600", "!opacity-100");
+                setTimeout(() => {
+                    button.innerHTML = COPY_ICON;
+                    button.classList.remove("!text-green-600", "!opacity-100");
+                }, 1200);
             }
 
             // Move a column (from the column toggler's drag and drop)
