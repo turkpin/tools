@@ -180,6 +180,25 @@
                 </div>
             </div>
 
+            <!-- List Picker Modal: which list inside the JSON to show -->
+            <div
+                id="pathModal"
+                class="hidden fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4"
+            >
+                <div class="bg-white rounded-lg shadow-xl max-w-xl w-full max-h-[80vh] flex flex-col">
+                    <div class="flex items-center justify-between gap-4 p-4 border-b border-slate-200">
+                        <div>
+                            <h3 class="text-lg font-semibold text-slate-800">Which list to show?</h3>
+                            <p class="text-sm text-slate-500">The JSON isn't a list itself, but has these inside.</p>
+                        </div>
+                        <button id="closePathModal" class="text-slate-400 hover:text-slate-600 text-2xl leading-none">
+                            &times;
+                        </button>
+                    </div>
+                    <div id="pathList" class="p-4 overflow-y-auto overscroll-contain flex-1 space-y-2"></div>
+                </div>
+            </div>
+
             <!-- Stats Values Modal: a column's full value list -->
             <div
                 id="statsModal"
@@ -452,10 +471,18 @@
                 const isCsv = fileName ? /\.(csv|tsv)$/i.test(fileName) : !/^[\[{]/.test(text);
 
                 if (!isCsv) {
+                    let data;
                     try {
-                        renderTable(JSON.parse(text));
+                        data = JSON.parse(text);
                     } catch (error) {
                         showError("Invalid JSON: " + error.message);
+                        return;
+                    }
+                    const lists = findLists(data);
+                    if (lists.length > 0) {
+                        showPathModal(data, lists);
+                    } else {
+                        renderTable(data);
                     }
                     return;
                 }
@@ -467,6 +494,104 @@
                 }
                 renderTable(result.data);
             }
+
+            // Picking a list inside a JSON object, e.g. { data: { items: [...] } } → data.items
+            const pathModal = document.getElementById("pathModal");
+            const pathList = document.getElementById("pathList");
+            const FIND_LISTS_MAX_DEPTH = 6;
+            /** @type {{path: string, value: any[]}[]} */
+            let pathChoices = [];
+            let pathRoot = null;
+
+            /**
+             * Lists (non-empty arrays) inside a JSON object, biggest first. Doesn't look inside arrays.
+             * Empty for anything that isn't a plain object: arrays already show as a table.
+             * @param {any} data
+             * @returns {{path: string, value: any[]}[]}
+             */
+            function findLists(data) {
+                const found = [];
+                const walk = (value, path, depth) => {
+                    if (Array.isArray(value)) {
+                        if (value.length > 0) {
+                            found.push({ path, value });
+                        }
+                        return;
+                    }
+                    if (value && typeof value === "object" && depth < FIND_LISTS_MAX_DEPTH) {
+                        Object.entries(value).forEach(([k, v]) => walk(v, path ? `${path}.${k}` : k, depth + 1));
+                    }
+                };
+                if (data && typeof data === "object" && !Array.isArray(data)) {
+                    walk(data, "", 0);
+                }
+                return found.sort((a, b) => b.value.length - a.value.length);
+            }
+
+            /**
+             * @param {any} data
+             * @param {{path: string, value: any[]}[]} lists
+             */
+            function showPathModal(data, lists) {
+                pathRoot = data;
+                pathChoices = lists;
+                const choiceClass =
+                    "w-full text-left px-4 py-3 border border-slate-200 rounded-md hover:bg-slate-50 hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 select-none";
+                pathList.innerHTML =
+                    lists
+                        .map(({ path, value }, i) => {
+                            const first = value[0];
+                            const preview =
+                                first && typeof first === "object" && !Array.isArray(first)
+                                    ? Object.keys(first).slice(0, 6).join(", ")
+                                    : "";
+                            return `
+                                <button type="button" data-path-index="${i}" class="${choiceClass}">
+                                    <div class="flex justify-between items-baseline gap-3">
+                                        <span class="font-mono text-sm text-slate-800 break-all">${escapeHtml(path)}</span>
+                                        <span class="shrink-0 text-sm text-slate-500">${value.length} entries</span>
+                                    </div>
+                                    ${preview ? `<div class="text-xs text-slate-500 mt-1 truncate">${escapeHtml(preview)}</div>` : ""}
+                                </button>
+                            `;
+                        })
+                        .join("") +
+                    `<button type="button" data-path-index="-1" class="${choiceClass} text-sm text-slate-600">Whole JSON as one row</button>`;
+                pathModal.classList.remove("hidden");
+                pathList.querySelector("button").focus();
+            }
+
+            function hidePathModal() {
+                pathModal.classList.add("hidden");
+                pathList.innerHTML = "";
+                pathChoices = [];
+                pathRoot = null;
+            }
+
+            pathList.addEventListener("click", (e) => {
+                const button = e.target.closest("[data-path-index]");
+                if (!button) {
+                    return;
+                }
+                const index = Number(button.dataset.pathIndex);
+                const data = index === -1 ? pathRoot : pathChoices[index].value;
+                hidePathModal();
+                renderTable(data);
+            });
+
+            document.getElementById("closePathModal").addEventListener("click", hidePathModal);
+
+            pathModal.addEventListener("click", (e) => {
+                if (e.target === pathModal) {
+                    hidePathModal();
+                }
+            });
+
+            document.addEventListener("keydown", (e) => {
+                if (e.key === "Escape" && !pathModal.classList.contains("hidden")) {
+                    hidePathModal();
+                }
+            });
 
             // Clear all
             clearBtn.addEventListener("click", () => {
